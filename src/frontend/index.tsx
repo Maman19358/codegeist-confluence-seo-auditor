@@ -3,7 +3,7 @@
 // - globalPage (dashboard): shows usage instructions (no page in context).
 // Backend calls go through the `ui-resolver` function module via invoke().
 
-import { render, Fragment, Text, Heading, Button, useState, useEffect } from '@forge/ui';
+import ForgeUI, { render, Fragment, Text, Heading, Button, useState, useEffect } from '@forge/ui';
 import { invoke, view } from '@forge/bridge';
 
 function pageIdFromContext(ctx) {
