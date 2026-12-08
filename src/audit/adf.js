@@ -13,6 +13,43 @@
 
 const { analyzeText } = require('./readability');
 
+/**
+ * Extract the ADF document from a Confluence REST API v2 `body` object.
+ *
+ * The v2 API wraps every body format in a `{ representation, value }`
+ * envelope, e.g.
+ *   body: { atlas_doc_format: { representation: 'atlas_doc_format',
+ *                                 value: { type: 'doc', ... } } }
+ * Passing the envelope itself to the walker yields an empty page (the
+ * envelope has no `type`/`content`), which is exactly what happened live
+ * on 9 Dec 2026: "Test Audit Page" audited as 50/100 "empty (0 words)"
+ * although the page has ~149 words. Always unwrap `.value` here.
+ *
+ * @param {object|null} body the `body` object of a v2 page response
+ * @returns {object|null} the raw ADF doc, or null when there is none
+ */
+function extractAdfBody(body) {
+  if (!body || typeof body !== 'object') return null;
+  const fmt = body.atlas_doc_format;
+  if (!fmt || typeof fmt !== 'object') return null;
+  if (fmt.value && typeof fmt.value === 'object') return fmt.value;
+  // Tolerate a raw ADF doc (older clients / test fixtures).
+  if (fmt.type === 'doc') return fmt;
+  return null;
+}
+
+/**
+ * Defensive unwrap: if a whole `{ representation, value }` envelope (or
+ * any `{ value: <ADF doc> }` wrapper) is passed where an ADF doc is
+ * expected, return the inner doc. Lets normalizeAdf stay correct even if
+ * a caller forgets extractAdfBody.
+ */
+function unwrapAdfDoc(doc) {
+  if (!doc || typeof doc !== 'object') return doc;
+  if (doc.value && typeof doc.value === 'object' && doc.value.type === 'doc') return doc.value;
+  return doc;
+}
+
 /** Collect the plain text of an ADF node (recursively). */
 function nodeText(node) {
   if (!node) return '';
@@ -101,7 +138,7 @@ function walkAdf(doc) {
  * @returns {object} normalized page model
  */
 function normalizeAdf(doc, meta = {}) {
-  const walked = walkAdf(doc || { type: 'doc', version: 1, content: [] });
+  const walked = walkAdf(unwrapAdfDoc(doc) || { type: 'doc', version: 1, content: [] });
   // Headings also contribute their text to the full text.
   const headingText = walked.headings.map((h) => h.text).filter(Boolean);
   const fullText = [...headingText, ...walked.paragraphs].join(' ');
@@ -124,4 +161,4 @@ function normalizeAdf(doc, meta = {}) {
   };
 }
 
-module.exports = { nodeText, walkAdf, normalizeAdf };
+module.exports = { nodeText, walkAdf, normalizeAdf, extractAdfBody, unwrapAdfDoc };

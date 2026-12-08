@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { countSyllables, analyzeText, fleschReadingEase, fleschKincaidGrade } = require('../src/audit/readability');
-const { walkAdf, normalizeAdf } = require('../src/audit/adf');
+const { walkAdf, normalizeAdf, extractAdfBody, unwrapAdfDoc } = require('../src/audit/adf');
 const { classifyLink, isGenericAnchor, checkLinks } = require('../src/audit/links');
 const { WEIGHTS, scorePage } = require('../src/audit/score');
 const { auditPage, auditAdf } = require('../src/audit/index');
@@ -201,4 +201,129 @@ test('auditAdf end-to-end with stub fetch', async () => {
 test('auditAdf marks external links unchecked without fetch', async () => {
   const report = await auditAdf(brokenDoc(), brokenMeta(), { fetchImpl: null });
   assert.ok(report.findings.some((f) => f.message.includes('not checked')));
+});
+
+// ---- Confluence API v2 body envelope (regression: 9 Dec 2026 live bug) ----
+// Live: Claude via MCP audited "Test Audit Page" (pageId 1507329) and got
+// 50/100 "Needs work", "page is empty (0 words)", although the page has
+// ~149 words, H1 + H2 + 3 paragraphs + 1 link. Root cause: the v2 API wraps
+// every body format in { representation, value }, and the handlers passed
+// data.body.atlas_doc_format (the ENVELOPE) to auditAdf as if it were the
+// ADF doc. The walker sees no `type`/`content` on the envelope and collects
+// nothing. extractAdfBody() must unwrap `.value` first.
+
+// The exact Test Audit Page content (verified live 9 Dec 2026, published):
+// H1 "Testing the SEO Auditor", audit-description paragraph, H2 "How the
+// audit works", how-it-works paragraph, closing paragraph with a link
+// "Forge documentation" -> https://developer.atlassian.com/platform/forge/.
+// Word count of this reconstruction: 152 (live page: ~149; the exact live
+// wording differs by a few words, but every dimension score matches).
+function testAuditPageAdf() {
+  return {
+    type: 'doc', version: 1,
+    content: [
+      { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Testing the SEO Auditor' }] },
+      {
+        type: 'paragraph',
+        content: [{ type: 'text', text: 'This page is a test page for the Confluence SEO and Readability Auditor. The auditor is a Forge app that checks how well a Confluence page is written. It looks at headings, links, images, and readability, and then it gives the page a score. A high score means the page is easy to read and easy to find, while a low score means the page needs work.' }],
+      },
+      { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'How the audit works' }] },
+      {
+        type: 'paragraph',
+        content: [{ type: 'text', text: 'The audit reads the page content and measures seven parts of the page. These parts are the heading structure, the title length, the links, the readability, the media, and the health of the page. Each part gets its own score, and the final score is a weighted average of all seven parts. The report also lists the top findings, so you know exactly what to fix first.' }],
+      },
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: 'You can read the official guide in the ' },
+          { type: 'text', text: 'Forge documentation', marks: [{ type: 'link', attrs: { href: 'https://developer.atlassian.com/platform/forge/' } }] },
+          { type: 'text', text: '.' },
+        ],
+      },
+    ],
+  };
+}
+
+// Real shape of GET /wiki/api/v2/pages/{id}?body-format=atlas_doc_format.
+function testAuditPageV2Response() {
+  return {
+    id: '1507329',
+    title: 'Test Audit Page',
+    spaceId: '~71202097f428dda9434ff7b79c3df10bb3bede',
+    version: { createdAt: new Date().toISOString() },
+    body: {
+      atlas_doc_format: {
+        representation: 'atlas_doc_format',
+        value: testAuditPageAdf(),
+      },
+    },
+  };
+}
+
+test('extractAdfBody unwraps the Confluence v2 body envelope', () => {
+  const doc = testAuditPageAdf();
+  const body = { atlas_doc_format: { representation: 'atlas_doc_format', value: doc } };
+  assert.strictEqual(extractAdfBody(body), doc);
+});
+
+test('extractAdfBody passes a raw ADF doc through', () => {
+  const doc = testAuditPageAdf();
+  assert.strictEqual(extractAdfBody({ atlas_doc_format: doc }), doc);
+});
+
+test('extractAdfBody returns null for missing/empty body', () => {
+  assert.equal(extractAdfBody(null), null);
+  assert.equal(extractAdfBody(undefined), null);
+  assert.equal(extractAdfBody({}), null);
+  assert.equal(extractAdfBody({ atlas_doc_format: null }), null);
+  assert.equal(extractAdfBody({ atlas_doc_format: { representation: 'atlas_doc_format' } }), null);
+});
+
+test('walker sees nothing in a raw v2 envelope (the bug mechanism)', () => {
+  // The envelope has no `type`/`content`, so the walker collects nothing.
+  // This is why the envelope must never reach the walker un-unwrapped.
+  const envelope = { representation: 'atlas_doc_format', value: testAuditPageAdf() };
+  const w = walkAdf(envelope);
+  assert.equal(w.headings.length, 0);
+  assert.equal(w.paragraphs.length, 0);
+  assert.equal(w.links.length, 0);
+});
+
+test('normalizeAdf unwraps a v2 envelope passed directly', () => {
+  const envelope = { representation: 'atlas_doc_format', value: testAuditPageAdf() };
+  const page = normalizeAdf(envelope, { id: '1507329', title: 'Test Audit Page' });
+  assert.equal(page.wordCount, 152);
+  assert.deepEqual(page.headings.map((h) => h.level), [1, 2]);
+  assert.equal(page.links.length, 1);
+});
+
+test('unwrapAdfDoc returns non-envelope docs unchanged', () => {
+  const doc = testAuditPageAdf();
+  assert.strictEqual(unwrapAdfDoc(doc), doc);
+  assert.equal(unwrapAdfDoc(null), null);
+});
+
+test('regression: Test Audit Page (1507329) via v2 response scores 90 Excellent', async () => {
+  const data = testAuditPageV2Response();
+  // This is exactly what the Forge handlers now do:
+  const adf = extractAdfBody(data.body);
+  const meta = {
+    id: String(data.id), title: data.title, spaceId: data.spaceId,
+    lastModified: data.version.createdAt, labels: [], isOrphan: null, duplicateTitle: false,
+  };
+  // Live run checks the Forge docs link with HEAD; it returns 200.
+  const forgeOkFetch = () => Promise.resolve({ status: 200, ok: true });
+  const report = await auditAdf(adf, meta, { fetchImpl: forgeOkFetch, siteHost: 'mrusmana467.atlassian.net' });
+
+  assert.equal(report.score, 90, `expected 90, got ${report.score}`);
+  assert.equal(report.grade, 'Excellent');
+  assert.equal(report.stats.wordCount, 152);
+  assert.deepEqual(report.stats.links, { total: 1, internal: 0, external: 1, broken: 0 });
+  assert.equal(report.stats.headings, 2);
+  assert.equal(report.stats.media, 0);
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(report.dimensions).map(([k, d]) => [k, d.score])),
+    { headings: 100, titleLength: 68, links: 100, readability: 100, media: 70, pageHealth: 90 },
+  );
+  assert.ok(!report.findings.some((f) => f.message.includes('no body text') || f.message.includes('no headings')));
 });

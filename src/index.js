@@ -12,7 +12,7 @@ import api, { route } from '@forge/api';
 import kvs from '@forge/kvs';
 import Resolver from '@forge/resolver';
 import { auditAdf } from './audit/index';
-import { normalizeAdf } from './audit/adf';
+import { normalizeAdf, extractAdfBody } from './audit/adf';
 
 const HISTORY_KEY = (pageId) => `audit-history:${pageId}`;
 const HISTORY_MAX = 20;
@@ -92,7 +92,7 @@ export async function auditPage(req) {
       console.warn(`duplicate-title check failed: ${e.message}`);
     }
   }
-  const adf = data.body && data.body.atlas_doc_format ? data.body.atlas_doc_format : null;
+  const adf = extractAdfBody(data.body);
   const report = await auditAdf(adf, pageMeta(data, labels, duplicateTitle), {
     checkLinksFlag: checkLinks !== false,
     fetchImpl: fetch,
@@ -112,7 +112,7 @@ export async function auditSpace(req) {
   for (const p of listing.results || []) {
     try {
       const data = await fetchPage(String(p.id));
-      const adf = data.body && data.body.atlas_doc_format ? data.body.atlas_doc_format : null;
+      const adf = extractAdfBody(data.body);
       const report = await auditAdf(adf, pageMeta(data, [], false), {
         checkLinksFlag: false,
         fetchImpl: null,
@@ -140,7 +140,7 @@ export async function getPageStructure(req) {
   const { pageId } = inputOf(req);
   if (!pageId) throw new Error('pageId is required');
   const data = await fetchPage(pageId);
-  const adf = data.body && data.body.atlas_doc_format ? data.body.atlas_doc_format : null;
+  const adf = extractAdfBody(data.body);
   const page = normalizeAdf(adf, pageMeta(data));
   return {
     pageId: page.id,
