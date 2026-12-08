@@ -119,7 +119,7 @@ modules:
     - key: ui-resolver
       handler: index.uiResolver
     - key: ui-main
-      handler: frontend.run
+      handler: frontend/index.run
   confluence:contentAction:
     - key: audit-page-action
       function: ui-main
@@ -128,10 +128,15 @@ modules:
     - key: audit-dashboard
       function: ui-main
       title: Confluence SEO Audit
+      route: audit-dashboard
 app:
   # PLACEHOLDER id — replaced by `forge register` after login.
   id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
-  name: Confluence SEO Audit
+  # Runtime is required by the manifest schema; nodejs22.x matches the
+  # package.json engines (>= 22.0.0). (No `name` here: the app name is set
+  # at `forge register` time; the schema forbids an app.name property.)
+  runtime:
+    name: nodejs22.x
   # app.rovo is REQUIRED from 5 Jan 2027 (first day of judging) for any app
   # that defines a rovo:mcp module — deployments are blocked without it.
   # tag <= 8 chars; description <= 100 chars; keywords combined <= 50 chars.

@@ -8,7 +8,8 @@
 // developer pays for every call, including during judging). Readability is
 // computed with plain arithmetic in src/audit/.
 
-import api, { route, storage } from '@forge/api';
+import api, { route } from '@forge/api';
+import kvs from '@forge/kvs';
 import Resolver from '@forge/resolver';
 import { auditAdf } from './audit/index';
 import { normalizeAdf } from './audit/adf';
@@ -58,9 +59,9 @@ function pageMeta(data, labels = [], duplicateTitle = false) {
 
 async function recordHistory(pageId, score, grade) {
   try {
-    const existing = (await storage.get(HISTORY_KEY(pageId))) || [];
+    const existing = (await kvs.get(HISTORY_KEY(pageId))) || [];
     const next = [...existing, { score, grade, checkedAt: new Date().toISOString() }].slice(-HISTORY_MAX);
-    await storage.set(HISTORY_KEY(pageId), next);
+    await kvs.set(HISTORY_KEY(pageId), next);
   } catch (e) {
     // History is best-effort; a storage failure must not fail the audit.
     console.warn(`history store failed for page ${pageId}: ${e.message}`);
@@ -173,7 +174,7 @@ export async function listSpacePages(req) {
 export async function getAuditHistory(req) {
   const { pageId } = inputOf(req);
   if (!pageId) throw new Error('pageId is required');
-  const history = (await storage.get(HISTORY_KEY(pageId))) || [];
+  const history = (await kvs.get(HISTORY_KEY(pageId))) || [];
   return { pageId: String(pageId), history };
 }
 
