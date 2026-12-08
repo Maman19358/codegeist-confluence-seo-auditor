@@ -1,0 +1,158 @@
+# Confluence SEO & Readability Auditor — Forge app (Codegeist 2026)
+# Category: Apps for Business Teams | Bonus: Best app with Atlassian MCP
+#
+# !!! app.id is a PLACEHOLDER. Run `forge register` (needs Atlassian login)
+# after `forge login` to get the real app id. Do NOT deploy with this id.
+# !!! No `license` field on purpose: an app with a license in the manifest
+# cannot be shared via installation link (needed for judging).
+modules:
+  rovo:mcp:
+    - key: confluence-audit-mcp
+      name: "Confluence Audit MCP"
+      tools:
+        - audit-page
+        - audit-space
+        - get-page-structure
+        - list-space-pages
+        - get-audit-history
+  action:
+    - key: audit-page
+      name: Audit Confluence page
+      function: audit-page-fn
+      actionVerb: GET
+      description: |
+        Audit a Confluence page for SEO and readability. Returns a 0-100 score,
+        findings per dimension (heading structure, title and length, links,
+        readability, media, page health) and prioritised fix recommendations.
+        Fully deterministic — no LLM is used.
+      inputs:
+        pageId:
+          title: Page ID
+          type: string
+          required: true
+          description: "The Confluence page ID to audit"
+        checkLinks:
+          title: Check links
+          type: boolean
+          required: false
+          description: "Also verify external links with HEAD requests (default true)"
+    - key: audit-space
+      name: Audit Confluence space
+      function: audit-space-fn
+      actionVerb: GET
+      description: |
+        Audit the pages of a Confluence space in small paginated chunks.
+        Returns a per-page summary (score, word count, top findings). Audit
+        one chunk per call; use cursor to continue. Never audits a whole
+        space in a single call.
+      inputs:
+        spaceId:
+          title: Space ID
+          type: string
+          required: true
+          description: "The Confluence space ID to audit"
+        limit:
+          title: Page limit
+          type: number
+          required: false
+          description: "Max pages per chunk (default 10, max 25)"
+        cursor:
+          title: Cursor
+          type: string
+          required: false
+          description: "Pagination cursor from a previous chunk"
+    - key: get-page-structure
+      name: Get page structure
+      function: get-page-structure-fn
+      actionVerb: GET
+      description: |
+        Return the outline of a Confluence page: heading tree (H1-H6),
+        word count, media count and link list. No scoring, no link checks.
+      inputs:
+        pageId:
+          title: Page ID
+          type: string
+          required: true
+          description: "The Confluence page ID to outline"
+    - key: list-space-pages
+      name: List space pages
+      function: list-space-pages-fn
+      actionVerb: GET
+      description: |
+        List pages in a Confluence space with basic metadata (title,
+        last modified, labels). Use before audit-space to pick targets.
+      inputs:
+        spaceId:
+          title: Space ID
+          type: string
+          required: true
+          description: "The Confluence space ID to list"
+        limit:
+          title: Page limit
+          type: number
+          required: false
+          description: "Max pages per call (default 25)"
+    - key: get-audit-history
+      name: Get audit history
+      function: get-audit-history-fn
+      actionVerb: GET
+      description: |
+        Return the stored audit history for a page: past scores with
+        timestamps, so trends (improving / worsening) can be seen.
+      inputs:
+        pageId:
+          title: Page ID
+          type: string
+          required: true
+          description: "The Confluence page ID to look up"
+  function:
+    - key: audit-page-fn
+      handler: index.auditPage
+    - key: audit-space-fn
+      handler: index.auditSpace
+    - key: get-page-structure-fn
+      handler: index.getPageStructure
+    - key: list-space-pages-fn
+      handler: index.listSpacePages
+    - key: get-audit-history-fn
+      handler: index.getAuditHistory
+    - key: ui-resolver
+      handler: index.uiResolver
+    - key: ui-main
+      handler: frontend.run
+  confluence:contentAction:
+    - key: audit-page-action
+      function: ui-main
+      title: Audit this page
+  confluence:globalPage:
+    - key: audit-dashboard
+      function: ui-main
+      title: Confluence SEO Audit
+app:
+  # PLACEHOLDER id — replaced by `forge register` after login.
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  name: Confluence SEO Audit
+  # app.rovo is REQUIRED from 5 Jan 2027 (first day of judging) for any app
+  # that defines a rovo:mcp module — deployments are blocked without it.
+  # tag <= 8 chars; description <= 100 chars; keywords combined <= 50 chars.
+  rovo:
+    tag: cfaudit
+    description: Audit Confluence pages for SEO and readability via MCP tools
+    keywords:
+      - seo-audit
+      - readability
+      - confluence
+permissions:
+  scopes:
+    - read:page:confluence
+    - read:space:confluence
+    - read:attachment:confluence
+    - read:label:confluence
+  external:
+    fetch:
+      backend:
+        # Generic wildcard, object form (plain-string form deprecated
+        # since Forge CLI 13.3.0). Needed for external broken-link HEAD
+        # checks. inScopeEUD defaults to true: the app is therefore not
+        # eligible for "Runs on Atlassian" — not required for Codegeist.
+        - address: "*"
