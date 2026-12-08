@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { countSyllables, analyzeText, fleschReadingEase, fleschKincaidGrade } = require('../src/audit/readability');
-const { walkAdf, normalizeAdf, extractAdfBody, unwrapAdfDoc } = require('../src/audit/adf');
+const { walkAdf, normalizeAdf, extractAdfBody, unwrapAdfDoc, parseAdfValue } = require('../src/audit/adf');
 const { classifyLink, isGenericAnchor, checkLinks } = require('../src/audit/links');
 const { WEIGHTS, scorePage } = require('../src/audit/score');
 const { auditPage, auditAdf } = require('../src/audit/index');
@@ -245,6 +245,16 @@ function testAuditPageAdf() {
 }
 
 // Real shape of GET /wiki/api/v2/pages/{id}?body-format=atlas_doc_format.
+// CRITICAL (found 9 Dec 2026, second diagnosis): `value` is a JSON STRING
+// holding the ADF doc, NOT a nested object — confirmed by the Confluence
+// API skill reference ("parse it again: jq '.body.atlas_doc_format.value
+// | fromjson'"), the leanzero Forge skill ("value is a *stringified* JSON
+// tree. JSON.parse it before traversing") and the Atlassian developer
+// forum. The 1f66ba32 fix unwrapped `.value` but only handled the object
+// form, so live still read the page as empty — its fixture used an object
+// value, which is why `npm test` passed while live failed. This fixture
+// uses the real string form; the object form is kept only as a tolerance
+// case in the extractAdfBody tests below.
 function testAuditPageV2Response() {
   return {
     id: '1507329',
@@ -254,7 +264,7 @@ function testAuditPageV2Response() {
     body: {
       atlas_doc_format: {
         representation: 'atlas_doc_format',
-        value: testAuditPageAdf(),
+        value: JSON.stringify(testAuditPageAdf()),
       },
     },
   };
@@ -277,6 +287,66 @@ test('extractAdfBody returns null for missing/empty body', () => {
   assert.equal(extractAdfBody({}), null);
   assert.equal(extractAdfBody({ atlas_doc_format: null }), null);
   assert.equal(extractAdfBody({ atlas_doc_format: { representation: 'atlas_doc_format' } }), null);
+});
+
+// ---- v2 `value` is a JSON STRING (second diagnosis, 9 Dec 2026) ----
+// The live API returns value as a stringified ADF doc. The 1f66ba32 fix
+// unwrapped `.value` but only accepted the object form, so a string value
+// fell through to null and live still audited 50/100 "empty (0 words)".
+
+test('parseAdfValue handles objects, JSON strings, and garbage', () => {
+  const doc = testAuditPageAdf();
+  assert.strictEqual(parseAdfValue(doc), doc);
+  assert.deepEqual(parseAdfValue(JSON.stringify(doc)), doc);
+  assert.equal(parseAdfValue('{not json'), null);
+  assert.equal(parseAdfValue('"just a string"'), null);
+  assert.equal(parseAdfValue(42), null);
+  assert.equal(parseAdfValue(null), null);
+});
+
+test('extractAdfBody parses a stringified ADF value (real v2 shape)', () => {
+  const doc = testAuditPageAdf();
+  const body = { atlas_doc_format: { representation: 'atlas_doc_format', value: JSON.stringify(doc) } };
+  assert.deepEqual(extractAdfBody(body), doc);
+});
+
+test('extractAdfBody returns null for an unparseable string value', () => {
+  const body = { atlas_doc_format: { representation: 'atlas_doc_format', value: '{broken json' } };
+  assert.equal(extractAdfBody(body), null);
+});
+
+test('walker sees nothing in a raw v2 envelope with STRING value (live mechanism)', () => {
+  // This is what the live handlers saw before BOTH fixes: the envelope
+  // (with its stringified value) has no `type`/`content` the walker reads.
+  const envelope = { representation: 'atlas_doc_format', value: JSON.stringify(testAuditPageAdf()) };
+  const w = walkAdf(envelope);
+  assert.equal(w.headings.length, 0);
+  assert.equal(w.paragraphs.length, 0);
+  assert.equal(w.links.length, 0);
+});
+
+test('normalizeAdf unwraps a stringified envelope value passed directly', () => {
+  const envelope = { representation: 'atlas_doc_format', value: JSON.stringify(testAuditPageAdf()) };
+  const page = normalizeAdf(envelope, { id: '1507329', title: 'Test Audit Page' });
+  assert.equal(page.wordCount, 152);
+  assert.deepEqual(page.headings.map((h) => h.level), [1, 2]);
+  assert.equal(page.links.length, 1);
+});
+
+test('normalizeAdf handles a bare stringified ADF doc', () => {
+  const page = normalizeAdf(JSON.stringify(testAuditPageAdf()), { id: '1507329', title: 'Test Audit Page' });
+  assert.equal(page.wordCount, 152);
+  assert.equal(page.links.length, 1);
+});
+
+test('unwrapAdfDoc parses string forms', () => {
+  const doc = testAuditPageAdf();
+  assert.deepEqual(unwrapAdfDoc(JSON.stringify(doc)), doc);
+  assert.deepEqual(
+    unwrapAdfDoc({ representation: 'atlas_doc_format', value: JSON.stringify(doc) }),
+    doc,
+  );
+  assert.equal(unwrapAdfDoc('{broken'), null);
 });
 
 test('walker sees nothing in a raw v2 envelope (the bug mechanism)', () => {
