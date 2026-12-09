@@ -153,6 +153,10 @@ permissions:
     - read:space:confluence
     - read:attachment:confluence
     - read:label:confluence
+    # REQUIRED for @forge/kvs (audit history): without this scope every
+    # kvs get/set fails with "Request principal is not authorized to use
+    # storage resource" (proven by forge logs, 9 Dec 2026).
+    - storage:app
   external:
     fetch:
       backend:
