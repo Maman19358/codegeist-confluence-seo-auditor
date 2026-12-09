@@ -13,9 +13,7 @@ import kvs from '@forge/kvs';
 import Resolver from '@forge/resolver';
 import { auditAdf } from './audit/index';
 import { normalizeAdf, extractAdfBody } from './audit/adf';
-
-const HISTORY_KEY = (pageId) => `audit-history:${pageId}`;
-const HISTORY_MAX = 20;
+import { recordHistory, readHistory } from './history';
 
 async function fetchPage(pageId) {
   const res = await api.asUser().requestConfluence(
@@ -57,15 +55,9 @@ function pageMeta(data, labels = [], duplicateTitle = false) {
   };
 }
 
-async function recordHistory(pageId, score, grade) {
-  try {
-    const existing = (await kvs.get(HISTORY_KEY(pageId))) || [];
-    const next = [...existing, { score, grade, checkedAt: new Date().toISOString() }].slice(-HISTORY_MAX);
-    await kvs.set(HISTORY_KEY(pageId), next);
-  } catch (e) {
-    // History is best-effort; a storage failure must not fail the audit.
-    console.warn(`history store failed for page ${pageId}: ${e.message}`);
-  }
+async function recordHistoryPage(pageId, score, grade) {
+  // Best-effort (src/history.js swallows storage failures); never throws.
+  await recordHistory(kvs, pageId, score, grade);
 }
 
 function inputOf(req) {
@@ -98,7 +90,7 @@ export async function auditPage(req) {
     fetchImpl: fetch,
     siteHost: null, // host is derived by the caller when known
   });
-  await recordHistory(pageId, report.score, report.grade);
+  await recordHistoryPage(pageId, report.score, report.grade);
   return report;
 }
 
@@ -117,6 +109,9 @@ export async function auditSpace(req) {
         checkLinksFlag: false,
         fetchImpl: null,
       });
+      // Space audits count as audits too: record each page so its history
+      // (get-audit-history) shows them, same as a direct audit-page call.
+      await recordHistoryPage(String(p.id), report.score, report.grade);
       summaries.push({
         pageId: String(p.id),
         title: p.title,
@@ -174,7 +169,7 @@ export async function listSpacePages(req) {
 export async function getAuditHistory(req) {
   const { pageId } = inputOf(req);
   if (!pageId) throw new Error('pageId is required');
-  const history = (await kvs.get(HISTORY_KEY(pageId))) || [];
+  const history = await readHistory(kvs, pageId);
   return { pageId: String(pageId), history };
 }
 

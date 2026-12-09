@@ -37,7 +37,10 @@ Returns: pages with id, title, last-modified date.
 ### `get-audit-history` — score trends
 Inputs: `pageId` (required).
 Returns: past scores with timestamps. Use it to tell the user whether a page
-is improving or getting worse over time.
+is improving or getting worse over time. Every `audit-page` call — and every
+page successfully audited by `audit-space` — is recorded automatically
+(max 20 entries per page, oldest first); each entry is
+`{ score, grade, checkedAt }`.
 
 ## How to audit well
 

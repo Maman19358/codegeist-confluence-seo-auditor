@@ -1,9 +1,10 @@
 // Confluence UI (UI Kit, classic @forge/ui).
 // - contentAction ("Audit this page"): audits the current page on open.
-// - globalPage (dashboard): shows usage instructions (no page in context).
+// - globalPage (dashboard): instructions + audit-by-page-ID form (no page
+//   in context); after an audit it shows the report and its history.
 // Backend calls go through the `ui-resolver` function module via invoke().
 
-import ForgeUI, { render, Fragment, Text, Heading, Button, useState, useEffect } from '@forge/ui';
+import ForgeUI, { render, Fragment, Text, Heading, Button, Form, TextField, useState, useEffect } from '@forge/ui';
 import { invoke, view } from '@forge/bridge';
 
 function pageIdFromContext(ctx) {
@@ -20,10 +21,14 @@ const App = () => {
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [history, setHistory] = useState(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState(null);
 
   const runAudit = (id) => {
     setLoading(true);
     setError(null);
+    setHistory(null);
     invoke('auditCurrentPage', { pageId: id })
       .then((r) => {
         setReport(r);
@@ -32,6 +37,20 @@ const App = () => {
       .catch((e) => {
         setError(e.message || String(e));
         setLoading(false);
+      });
+  };
+
+  const loadHistory = (id) => {
+    setHistoryLoading(true);
+    setHistoryError(null);
+    invoke('getHistory', { pageId: id })
+      .then((r) => {
+        setHistory(r.history || []);
+        setHistoryLoading(false);
+      })
+      .catch((e) => {
+        setHistoryError(e.message || String(e));
+        setHistoryLoading(false);
       });
   };
 
@@ -77,6 +96,23 @@ const App = () => {
           recommendations. The same audit tools are also available to AI
           assistants through the Confluence Audit MCP server.
         </Text>
+        <Form
+          onSubmit={(data) => {
+            const id = String(data.pageId || '').trim();
+            if (id) {
+              setPageId(id);
+              runAudit(id);
+            }
+          }}
+          submitButtonText="Audit page"
+        >
+          <TextField
+            name="pageId"
+            label="Or audit a page by ID"
+            placeholder="e.g. 1507329"
+            description="Find the page ID in the page URL or via the list-space-pages MCP tool."
+          />
+        </Form>
       </Fragment>
     );
   }
@@ -109,6 +145,22 @@ const App = () => {
           </Text>
         ))}
       <Button text="Re-audit this page" onClick={() => runAudit(pageId)} />
+      <Button text="Show audit history" onClick={() => loadHistory(pageId)} />
+      {historyLoading && <Text>Loading history…</Text>}
+      {historyError && <Text>Could not load history: {historyError}</Text>}
+      {history && history.length === 0 && (
+        <Text>No previous audits recorded for this page yet.</Text>
+      )}
+      {history &&
+        history.length > 0 &&
+        history
+          .slice()
+          .reverse()
+          .map((h, i) => (
+            <Text key={i}>
+              {h.checkedAt} — {h.score} / 100 ({h.grade})
+            </Text>
+          ))}
     </Fragment>
   );
 };
