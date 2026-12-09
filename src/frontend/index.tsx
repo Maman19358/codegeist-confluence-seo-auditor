@@ -44,8 +44,11 @@ const App = () => {
     setHistoryLoading(true);
     setHistoryError(null);
     invoke('getHistory', { pageId: id })
-      .then((r) => {
-        setHistory(r.history || []);
+      .then((r: any) => {
+        // invoke() returns the resolver body directly, but its type is a
+        // union with a { body, metadata } wrapper — unwrap defensively.
+        const body = r && typeof r === 'object' && 'body' in r ? r.body : r;
+        setHistory((body && body.history) || []);
         setHistoryLoading(false);
       })
       .catch((e) => {
