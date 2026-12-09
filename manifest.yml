@@ -118,17 +118,24 @@ modules:
       handler: index.getAuditHistory
     - key: ui-resolver
       handler: index.uiResolver
-    - key: ui-main
-      handler: frontend/index.run
   confluence:contentAction:
     - key: audit-page-action
-      function: ui-main
+      resource: main
+      resolver:
+        function: ui-resolver
+      render: native
       title: Audit this page
   confluence:globalPage:
     - key: audit-dashboard
-      function: ui-main
-      title: Confluence SEO Audit
+      resource: main
       route: audit-dashboard
+      resolver:
+        function: ui-resolver
+      render: native
+      title: Confluence SEO Audit
+resources:
+  - key: main
+    path: src/frontend/index.tsx
 app:
   # PLACEHOLDER id — replaced by `forge register` after login.
   id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000

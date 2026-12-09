@@ -1,10 +1,20 @@
-// Confluence UI (UI Kit, classic @forge/ui).
+// Confluence UI (UI Kit 2, @forge/react).
 // - contentAction ("Audit this page"): audits the current page on open.
 // - globalPage (dashboard): instructions + audit-by-page-ID form (no page
 //   in context); after an audit it shows the report and its history.
 // Backend calls go through the `ui-resolver` function module via invoke().
 
-import ForgeUI, { render, Fragment, Text, Heading, Button, Form, TextField, useState, useEffect } from '@forge/ui';
+import React, { useState, useEffect } from 'react';
+import ForgeReconciler, {
+  Text,
+  Heading,
+  Button,
+  Form,
+  Textfield,
+  Label,
+  HelperMessage,
+  useForm,
+} from '@forge/react';
 import { invoke, view } from '@forge/bridge';
 
 function pageIdFromContext(ctx) {
@@ -24,6 +34,7 @@ const App = () => {
   const [history, setHistory] = useState(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState(null);
+  const { register, handleSubmit, getFieldId } = useForm<{ pageId: string }>();
 
   const runAudit = (id) => {
     setLoading(true);
@@ -73,26 +84,26 @@ const App = () => {
 
   if (loading) {
     return (
-      <Fragment>
+      <>
         <Text>Running the audit…</Text>
-      </Fragment>
+      </>
     );
   }
 
   if (error) {
     return (
-      <Fragment>
-        <Heading size="medium">Audit failed</Heading>
+      <>
+        <Heading as="h2">Audit failed</Heading>
         <Text>{error}</Text>
-        {pageId && <Button text="Try again" onClick={() => runAudit(pageId)} />}
-      </Fragment>
+        {pageId && <Button onClick={() => runAudit(pageId)}>Try again</Button>}
+      </>
     );
   }
 
   if (!pageId) {
     return (
-      <Fragment>
-        <Heading size="medium">Confluence SEO Audit</Heading>
+      <>
+        <Heading as="h2">Confluence SEO Audit</Heading>
         <Text>
           Open any Confluence page and choose “Audit this page” from the page
           menu to get a 0–100 SEO and readability score with fix
@@ -100,37 +111,40 @@ const App = () => {
           assistants through the Confluence Audit MCP server.
         </Text>
         <Form
-          onSubmit={(data) => {
+          onSubmit={handleSubmit((data) => {
             const id = String(data.pageId || '').trim();
             if (id) {
               setPageId(id);
               runAudit(id);
             }
-          }}
-          submitButtonText="Audit page"
+          })}
         >
-          <TextField
-            name="pageId"
-            label="Or audit a page by ID"
+          <Label labelFor={getFieldId('pageId')}>Or audit a page by ID</Label>
+          <Textfield
+            {...register('pageId', { required: true })}
             placeholder="e.g. 1507329"
-            description="Find the page ID in the page URL or via the list-space-pages MCP tool."
           />
+          <HelperMessage>
+            Find the page ID in the page URL or via the list-space-pages MCP
+            tool.
+          </HelperMessage>
+          <Button type="submit">Audit page</Button>
         </Form>
-      </Fragment>
+      </>
     );
   }
 
   if (!report) {
     return (
-      <Fragment>
+      <>
         <Text>No audit result yet.</Text>
-      </Fragment>
+      </>
     );
   }
 
   return (
-    <Fragment>
-      <Heading size="medium">
+    <>
+      <Heading as="h2">
         Score: {report.score} / 100 ({report.grade})
       </Heading>
       <Text>{report.title}</Text>
@@ -147,8 +161,8 @@ const App = () => {
             [{f.severity.toUpperCase()}] {f.message} — {f.recommendation}
           </Text>
         ))}
-      <Button text="Re-audit this page" onClick={() => runAudit(pageId)} />
-      <Button text="Show audit history" onClick={() => loadHistory(pageId)} />
+      <Button onClick={() => runAudit(pageId)}>Re-audit this page</Button>
+      <Button onClick={() => loadHistory(pageId)}>Show audit history</Button>
       {historyLoading && <Text>Loading history…</Text>}
       {historyError && <Text>Could not load history: {historyError}</Text>}
       {history && history.length === 0 && (
@@ -164,8 +178,12 @@ const App = () => {
               {h.checkedAt} — {h.score} / 100 ({h.grade})
             </Text>
           ))}
-    </Fragment>
+    </>
   );
 };
 
-export const run = render(<App />);
+ForgeReconciler.render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>,
+);
